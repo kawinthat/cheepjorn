@@ -97,7 +97,7 @@ export function setupView(setup, data, act) {
     h("ol", { class: "steps section" },
       step(keys, true, "สร้างแอปในหน้านักพัฒนาของ WHOOP",
         keys && connected ? h("p", { class: "quiet" }, `ใช้ Client ID ลงท้าย ${setup.clientId.slice(1)}`) : [
-          h("p", null, "ล็อกอินด้วยบัญชี WHOOP เดิม แล้วกดสร้างแอป (Create App) ถ้าถูกถามให้สร้างทีม ตั้งชื่ออะไรก็ได้ ช่อง Contacts ใส่อีเมลของคุณ และติ๊ก scope ทุกข้อที่ขึ้นต้นด้วย read"),
+          h("p", null, "ล็อกอินด้วยบัญชี WHOOP เดิม แล้วกดสร้างแอป (Create App) ถ้าถูกถามให้สร้างทีม ตั้งชื่ออะไรก็ได้ ช่อง Contacts ใส่อีเมลของคุณ และติ๊ก scope 4 ข้อ: recovery, cycles, sleep, workout"),
           h("p", { class: "stack" }, h("a", { class: "btn wide", href: "https://developer-dashboard.whoop.com/", target: "_blank", rel: "noopener" }, "เปิดหน้านักพัฒนา WHOOP")),
           h("p", { class: "stack" }, "คัดลอกค่าพวกนี้ไปวางในช่องชื่อเดียวกัน"),
           copyRow("App Name", "Cheepjorn"), copyRow("Privacy Policy", privacy), copyRow("Redirect URL", setup.redirectUrl), copyRow("Webhook URL", setup.webhookUrl),

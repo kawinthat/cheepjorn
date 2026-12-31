@@ -7,7 +7,7 @@ import { MINUTE } from "./thai.ts";
 
 export const SCOPES = [
   "offline", // lets the app renew its access without asking again
-  "read:recovery", "read:cycles", "read:sleep", "read:workout", "read:profile", "read:body_measurement",
+  "read:recovery", "read:cycles", "read:sleep", "read:workout", // only what the analysis uses: no name, email, height or weight
 ];
 
 /** The owner has to press "connect WHOOP" again. */

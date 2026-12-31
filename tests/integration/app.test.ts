@@ -144,6 +144,7 @@ inWorld("connect: refused, expired, reused and failed sign-ins all come back wit
   const visit = async (u: string) => (await w.handler(new Request(u))).headers.get("location")!.split("#")[1];
 
   const u1 = await start();
+  assertEquals(u1.searchParams.get("scope"), "offline read:recovery read:cycles read:sleep read:workout", "asks only for what it uses");
   assertEquals(await visit(`${BASE}/oauth/callback?error=access_denied&state=${u1.searchParams.get("state")}`), "/whoop/denied");
   assertEquals(await visit(`${BASE}/oauth/callback?code=x&state=${u1.searchParams.get("state")}`), "/whoop/expired", "a state works once");
   assertEquals(await visit(`${BASE}/oauth/callback?code=x&state=forged00`), "/whoop/expired");
