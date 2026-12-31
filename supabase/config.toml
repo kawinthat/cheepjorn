@@ -1,0 +1,6 @@
+project_id = "cheepjorn"
+
+# The function checks its own callers: the owner by session token, WHOOP by signature,
+# the scheduler by key. So Supabase's built-in token check is off.
+[functions.cheepjorn]
+verify_jwt = false
