@@ -986,9 +986,8 @@ var SCOPES = [
   "read:recovery",
   "read:cycles",
   "read:sleep",
-  "read:workout",
-  "read:profile",
-  "read:body_measurement"
+  "read:workout"
+  // only what the analysis uses: no name, email, height or weight
 ];
 var ReconnectNeeded = class extends Error {
 };
