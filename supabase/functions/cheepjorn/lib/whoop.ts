@@ -185,7 +185,7 @@ export async function isFromWhoop(req: Headers, body: string, clientSecret: stri
 
 // ---------------------------------------------------------------- records as WHOOP sends them
 
-interface Base { created_at: string; updated_at: string; score_state: string }
+interface Base { user_id: number; created_at: string; updated_at: string; score_state: string }
 export interface ApiCycle extends Base {
   id: number; start: string; end?: string | null; timezone_offset: string; step_count?: number | null;
   score?: { strain: number; kilojoule: number; average_heart_rate: number; max_heart_rate: number };

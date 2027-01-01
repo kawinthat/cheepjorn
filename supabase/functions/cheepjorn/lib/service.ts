@@ -59,11 +59,18 @@ export class Service {
     const { sql } = this.d;
     const w = this.whoop;
     // Sleep before recovery: a recovery refers to its sleep.
-    await upsert(sql, "cycle", "id", (await w.list<ApiCycle>("/cycle", from, to)).map(cycleRow));
+    const cycles = await w.list<ApiCycle>("/cycle", from, to);
+    await this.rememberMember(cycles[0]?.user_id);
+    await upsert(sql, "cycle", "id", cycles.map(cycleRow));
     await upsert(sql, "sleep", "id", (await w.list<ApiSleep>("/activity/sleep", from, to)).map(sleepRow));
     await upsert(sql, "recovery", "cycle_id", (await w.list<ApiRecovery>("/recovery", from, to)).map(recoveryRow));
     await upsert(sql, "workout", "id", (await w.list<ApiWorkout>("/activity/workout", from, to)).map((x) => workoutRow(sql, x)));
     await sql`update cheepjorn.whoop_account set last_sync_at = ${this.d.now()}, last_cycle_at = ${this.d.now()}, last_error = null`;
+  }
+
+  /** Live updates name the member they are about. Every record does too, so the app never has to ask for the profile. */
+  private async rememberMember(id?: number): Promise<void> {
+    if (id) await this.d.sql`update cheepjorn.whoop_account set whoop_user_id = ${id} where whoop_user_id is distinct from ${id}`;
   }
 
   /** First connection: load the last six months, then write the reports that are already possible. */

@@ -97,7 +97,7 @@ export function simulate(o: SimOptions): SimData {
     if (!skip) {
       const updated = iso(new Date((end ?? wake).getTime() + 10 * MINUTE));
       out.cycles.push({
-        id, start: iso(bed), end: end ? iso(end) : null, timezone_offset: offset, created_at: iso(wake), updated_at: updated,
+        user_id: userId, id, start: iso(bed), end: end ? iso(end) : null, timezone_offset: offset, created_at: iso(wake), updated_at: updated,
         score_state: "SCORED", step_count: Math.round(clamp(7400 + (walk ? 2600 : -900) + gauss() * 1500, 1200, 21000)),
         score: { strain, kilojoule: 8600 + strain * 260 + gauss() * 300, average_heart_rate: Math.round(70 + strain * 0.7), max_heart_rate: Math.round(118 + strain * 3) },
       });
@@ -105,7 +105,7 @@ export function simulate(o: SimOptions): SimData {
       const needBase = 7.4 * HOUR, needDebt = debtH * 0.35 * HOUR, needStrain = clamp((previousStrain - 8) * 0.05, 0, 0.7) * HOUR;
       const sleepId = uuid();
       out.sleeps.push({
-        id: sleepId, cycle_id: id, start: iso(bed), end: iso(wake), timezone_offset: offset, nap: false,
+        user_id: userId, id: sleepId, cycle_id: id, start: iso(bed), end: iso(wake), timezone_offset: offset, nap: false,
         created_at: iso(wake), updated_at: iso(new Date(wake.getTime() + 5 * MINUTE)), score_state: "SCORED",
         score: {
           stage_summary: {
@@ -129,7 +129,7 @@ export function simulate(o: SimOptions): SimData {
       const hrv = 46 * Math.exp(gauss() * 0.1 - load * 0.012 - short * 0.05 + sum("hrv"));
       const feel = 0.62 * ((Math.log(hrv / 46)) / 0.13) - 0.42 * ((rhr - 58) / 2) - 0.45 * short + 0.45;
       out.recoveries.push({
-        cycle_id: id, sleep_id: sleepId, created_at: iso(wake), updated_at: iso(new Date(wake.getTime() + 5 * MINUTE)), score_state: "SCORED",
+        user_id: userId, cycle_id: id, sleep_id: sleepId, created_at: iso(wake), updated_at: iso(new Date(wake.getTime() + 5 * MINUTE)), score_state: "SCORED",
         score: {
           user_calibrating: i < (o.calibratingFirst ?? 0),
           recovery_score: Math.round(pick("recovery") ?? clamp(100 / (1 + Math.exp(-0.75 * feel - 0.3)), 2, 98)),
@@ -141,7 +141,7 @@ export function simulate(o: SimOptions): SimData {
         const start = at(n.date, startMin);
         const [z0, z1, z2, z3, z4, z5] = zones.map((z) => Math.round(z * minutes * MINUTE)) as [number, number, number, number, number, number];
         out.workouts.push({
-          id: uuid(), start: iso(start), end: iso(new Date(start.getTime() + minutes * MINUTE)), timezone_offset: offset, sport_name: sport,
+          user_id: userId, id: uuid(), start: iso(start), end: iso(new Date(start.getTime() + minutes * MINUTE)), timezone_offset: offset, sport_name: sport,
           created_at: iso(start), updated_at: iso(new Date(start.getTime() + (minutes + 5) * MINUTE)), score_state: "SCORED",
           score: {
             strain: s, average_heart_rate: Math.round(96 + s * 3), max_heart_rate: Math.round(125 + s * 3), kilojoule: minutes * 28,

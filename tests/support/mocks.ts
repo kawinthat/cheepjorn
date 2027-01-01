@@ -23,6 +23,8 @@ export class MockWhoop {
   /** Queue of answers to give instead of the real one. */
   failNext: { match: RegExp; status: number; headers?: Record<string, string> }[] = [];
   tokenDelay = 0;
+  /** What the member allowed when signing in. */
+  granted: string[] = [];
   private serial = 0;
 
   constructor(data: SimData, private now: () => Date) {
@@ -41,6 +43,7 @@ export class MockWhoop {
     if (q.get("client_id") !== this.clientId || q.get("response_type") !== "code") throw new Error("bad authorize request");
     if (q.get("state")?.length !== 8) throw new Error("state must be eight characters");
     if (!q.get("scope")?.split(" ").includes("offline")) throw new Error("offline scope missing");
+    this.granted = q.get("scope")!.split(" ");
     const code = `code-${++this.serial}`;
     this.codes.add(code);
     return `${q.get("redirect_uri")}?code=${code}&state=${q.get("state")}&scope=${encodeURIComponent(q.get("scope")!)}`;
@@ -62,6 +65,10 @@ export class MockWhoop {
     const token = req.headers.get("authorization")?.replace("Bearer ", "") ?? "";
     if ((this.access.get(token) ?? 0) <= this.now().getTime()) return reply({ message: "unauthorized" }, 401);
     const path = url.pathname.replace("/developer/v2", "");
+    // A read outside the permissions is refused with 401, not 403: seen on the real server on 1 Jan 2027.
+    const needs = /recovery/.test(path) ? "recovery" : /^\/cycle/.test(path) ? "cycles" : /^\/activity\/(\w+)/.exec(path)?.[1] ??
+      (path.startsWith("/user/profile") ? "profile" : path.startsWith("/user/measurement") ? "body_measurement" : null);
+    if (needs && !this.granted.includes(`read:${needs}`)) return new Response("Authorization was not valid", { status: 401 });
     if (req.method === "DELETE" && path === "/user/access") {
       this.access.clear();
       this.refresh.clear();

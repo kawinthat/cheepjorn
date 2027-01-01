@@ -233,9 +233,6 @@ export function createApp(d: Deps): (req: Request) => Promise<Response> {
     if (!code) return back("denied");
     try {
       if (!await service.whoop.exchange(code, redirectUri)) return back("refused");
-      // Only the member number is kept: live updates carry it, so it shows they are about this person.
-      const me = await service.whoop.get<{ user_id: number }>("/user/profile/basic");
-      if (me) await sql`update cheepjorn.whoop_account set whoop_user_id = ${me.user_id}`;
     } catch (err) {
       d.log("connect failed", { reason: message(err) });
       return back("unavailable");
