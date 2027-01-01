@@ -1267,6 +1267,7 @@ var DEFAULT_SETTINGS = { alert: true, daily: true, weekly: true, monthly: true }
 var HISTORY_DAYS = 180;
 var RECHECK_EVERY = 3 * HOUR;
 var RECHECK_SPAN = 4 * DAY;
+var EXPECT_NIGHT = { from: 4, to: 15 };
 var COOLDOWN_DAYS = { "short-sleep": 7 };
 var COOLDOWN_DEFAULT = 3;
 var NO_DATA_HOUR = 11;
@@ -1516,7 +1517,7 @@ var Service = class {
         await this.handleEvent({ trace_id: e.trace_id, type: e.type, id: e.object_id });
         did.push(`retry ${e.type}`);
       }
-      if (!a.last_sync_at || now.getTime() - a.last_sync_at.getTime() >= RECHECK_EVERY) {
+      if (!a.last_sync_at || now.getTime() - a.last_sync_at.getTime() >= RECHECK_EVERY || await this.nightIsDue()) {
         await this.syncBetween(new Date(now.getTime() - RECHECK_SPAN));
         did.push("sync");
       } else {
@@ -1532,6 +1533,11 @@ var Service = class {
       did.push("error");
     }
     return { did };
+  }
+  async nightIsDue() {
+    const { date, hour } = zonedParts(this.d.now(), await this.timezone());
+    if (hour < EXPECT_NIGHT.from || hour >= EXPECT_NIGHT.to) return false;
+    return !(await this.loadDays(3)).some((d) => d.date === date && d.recovery !== null);
   }
   /** One gentle nudge when last night is missing. Silent if yesterday was missing too, so it never nags. */
   async remindIfNoData() {
