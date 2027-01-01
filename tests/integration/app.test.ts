@@ -403,9 +403,55 @@ inWorld("scheduler: one nudge when last night is missing, then silence", bangkok
     assertEquals(w.phone.received.map((p) => p.title), ["ยังไม่มีข้อมูลเมื่อคืน"]);
     w.clock.now = bangkok(addDays(TODAY, 1), "11:15");
     await w.tick();
+    assertEquals(w.phone.received.length, 1, "nobody is up yet, as far as the data shows");
+    w.clock.now = bangkok(addDays(TODAY, 1), "12:00");
+    await w.tick();
     // The next day is the first of the month, so only the monthly overview arrives.
     assertEquals(w.phone.received.map((p) => p.tag), [`nodata:${TODAY}`, "monthly:2026-12-01"]);
   });
+
+inWorld("scheduler: reports wait until you are up, and follow nights that arrive late without ringing again", bangkok("2026-12-27", "20:00"),
+  { until: "2026-12-28", days: 90, seed: 5 }, async (w) => {
+    const sim = w.whoop.data;
+    const monday = { c: sim.cycles.pop()!, s: sim.sleeps.pop()!, r: sim.recoveries.pop()! };
+    const sunday = { s: sim.sleeps.pop()!, r: sim.recoveries.pop()! }; // the strap had not synced yet
+    await w.ready();
+    await w.sql`delete from cheepjorn.message`;
+    const nights = async () => (await w.sql`select body, detail from cheepjorn.message where kind = 'weekly'`).map((m) => /จาก (\d) คืน|ทั้ง (\d) คืน/.exec(JSON.stringify(m.detail))!.slice(1).find(Boolean));
+    w.clock.now = bangkok("2026-12-28", "09:00");
+    await w.tick();
+    assertEquals(await nights(), [], "still asleep at nine");
+    sim.cycles.push(monday.c);
+    sim.sleeps.push(monday.s);
+    sim.recoveries.push(monday.r);
+    w.clock.now = bangkok("2026-12-28", "10:30");
+    await w.sql`update cheepjorn.whoop_account set last_sync_at = null`;
+    await w.tick();
+    assertEquals(await nights(), ["6"]);
+    assertEquals(w.phone.received.filter((p) => p.tag.startsWith("weekly")).length, 1);
+    sim.sleeps.push(sunday.s);
+    sim.recoveries.push(sunday.r);
+    w.clock.now = bangkok("2026-12-28", "14:00");
+    await w.tick();
+    assertEquals(await nights(), ["7"], "the late night is counted");
+    assertEquals(w.phone.received.filter((p) => p.tag.startsWith("weekly")).length, 1, "and nothing rings twice");
+  });
+
+inWorld("scheduler: a late sleeper is not nudged at eleven", bangkok(TODAY, "10:30"), { ...HEALTHY, until: addDays(TODAY, -1) }, async (w) => {
+  for (const list of [w.whoop.data.cycles, w.whoop.data.sleeps] as { start: string; end?: string | null }[][]) {
+    for (const x of list) {
+      x.start = new Date(Date.parse(x.start) + 3 * HOUR).toISOString();
+      if (x.end) x.end = new Date(Date.parse(x.end) + 3 * HOUR).toISOString();
+    }
+  }
+  await w.ready();
+  w.clock.now = bangkok(TODAY, "11:15");
+  await w.tick();
+  assertEquals(w.phone.received.length, 0, "usually up around a quarter to ten");
+  w.clock.now = bangkok(TODAY, "14:15");
+  await w.tick();
+  assertEquals(w.phone.received.map((p) => p.title), ["ยังไม่มีข้อมูลเมื่อคืน"]);
+});
 
 inWorld("scheduler: the same worry is said once, then not again for three days", bangkok(TODAY, "08:00"),
   { until: TODAY, days: 75, episodes: [{ from: addDays(TODAY, -5), days: 6, rhr: 10, hrv: -0.5, resp: 2 }] }, async (w) => {

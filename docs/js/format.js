@@ -24,5 +24,9 @@ const SPORTS = {
   functional_fitness: "ฟังก์ชันนัลฟิตเนส", hiit: "HIIT", yoga: "โยคะ", pilates: "พิลาทิส", swimming: "ว่ายน้ำ", badminton: "แบดมินตัน", tennis: "เทนนิส",
   soccer: "ฟุตบอล", basketball: "บาสเกตบอล", golf: "กอล์ฟ", boxing: "ชกมวย", kickboxing: "คิกบ็อกซิง", muay_thai: "มวยไทย", elliptical: "เดินวงรี",
   stairmaster: "เดินขึ้นบันได", hiking: "เดินป่า", rowing: "กรรเชียงบก", stretching: "ยืดเหยียด", dance: "เต้น", padel: "พาเดล", pickleball: "พิกเคิลบอล",
+  activity: "กิจกรรมทั่วไป", playing_with_child: "เล่นกับลูก", commuting: "เดินทาง", sauna: "ซาวน่า", spin: "ปั่นจักรยานในร่ม", assault_bike: "แอร์ไบค์",
+  mountain_biking: "ปั่นเสือภูเขา", volleyball: "วอลเลย์บอล", table_tennis: "ปิงปอง", squash: "สควอช", martial_arts: "ศิลปะการต่อสู้", jiu_jitsu: "ยิวยิตสู",
+  box_fitness: "ชกมวยฟิตเนส", rock_climbing: "ปีนผา", jumping_rope: "กระโดดเชือก", barre: "บาร์", meditation: "ทำสมาธิ", ice_bath: "แช่น้ำเย็น",
+  massage_therapy: "นวด", yard_work: "ทำสวน", manual_labor: "งานใช้แรง", other: "อื่น ๆ",
 };
 export const sport = (name) => SPORTS[String(name).toLowerCase().replace(/[\s-]+/g, "_")] ?? String(name).replaceAll("_", " ");

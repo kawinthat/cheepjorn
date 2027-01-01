@@ -1,7 +1,7 @@
 // The working core: brings data in, looks at it, and speaks up when there is something to say.
 
 import { findProblems } from "./alerts.ts";
-import { readVitals } from "./baseline.ts";
+import { median, readVitals } from "./baseline.ts";
 import type { Sql } from "./db.ts";
 import { upsert } from "./db.ts";
 import { buildDays, type CycleRow, type Day, type RecoveryRow, type SleepRow, type WorkoutRow } from "./days.ts";
@@ -39,6 +39,8 @@ const COOLDOWN_DEFAULT = 3;
 const NO_DATA_HOUR = 11;
 const WEEKLY_HOUR = 9;
 const MONTHLY_HOUR = 10;
+/** Weekly and monthly reports wait for this morning's sleep to come in, so they never wake anyone. At noon they go out regardless. */
+const WAIT_UNTIL = 12;
 
 interface Outgoing {
   kind: Kind; rule?: string; key: string; date: string;
@@ -172,23 +174,21 @@ export class Service {
 
   private async periodReports(days: Day[], now: ReturnType<typeof zonedParts>, quiet: boolean): Promise<void> {
     if (days.length === 0) return;
-    const monday = addDays(now.date, -((weekdayOf(now.date) + 6) % 7));
-    const lastWeek = addDays(monday, -7);
-    const weekDue = now.date > monday || now.hour >= WEEKLY_HOUR || quiet;
-    if (weekDue && days.some((d) => d.date >= lastWeek && d.date < monday) && !(await this.exists(`weekly:${lastWeek}`))) {
-      const saved = await this.save({ kind: "weekly", key: `weekly:${lastWeek}`, date: lastWeek, ...weeklyReport(days, lastWeek) });
-      if (saved.isNew && !quiet && daysBetween(monday, now.date) <= 1) await this.notify(saved.id);
-    }
+    const awake = days.at(-1)!.date >= now.date || now.hour >= WAIT_UNTIL;
+    const write = async (kind: "weekly" | "monthly", from: string, to: string, hour: number, ringDays: number, report: () => Report) => {
+      const key = `${kind}:${from}`;
+      if (!days.some((d) => d.date >= from && d.date < to)) return;
+      const due = quiet || (awake && (now.date > to || now.hour >= hour));
+      // Once written, the newest report keeps following the data: nights can arrive late, and WHOOP corrects its numbers.
+      if (!due && !(await this.exists(key))) return;
+      const saved = await this.save({ kind, key, date: from, ...report() });
+      if (saved.isNew && !quiet && daysBetween(to, now.date) <= ringDays) await this.notify(saved.id);
+    };
 
-    const thisMonth = monthStart(now.date);
-    const lastMonth = previousMonthStart(now.date);
-    const monthDue = now.date > thisMonth || now.hour >= MONTHLY_HOUR || quiet;
-    if (monthDue && days.some((d) => d.date >= lastMonth && d.date < thisMonth) && !(await this.exists(`monthly:${lastMonth}`))) {
-      const [n] = await this.d.sql`
-        select count(*)::int as n from cheepjorn.message where kind = 'alert' and for_date >= ${lastMonth} and for_date < ${thisMonth}`;
-      const saved = await this.save({ kind: "monthly", key: `monthly:${lastMonth}`, date: lastMonth, ...monthlyReport(days, lastMonth, n!.n) });
-      if (saved.isNew && !quiet && daysBetween(thisMonth, now.date) <= 2) await this.notify(saved.id);
-    }
+    const monday = addDays(now.date, -((weekdayOf(now.date) + 6) % 7)), lastWeek = addDays(monday, -7);
+    await write("weekly", lastWeek, monday, WEEKLY_HOUR, 1, () => weeklyReport(days, lastWeek));
+    const thisMonth = monthStart(now.date), lastMonth = previousMonthStart(now.date);
+    await write("monthly", lastMonth, thisMonth, MONTHLY_HOUR, 2, () => monthlyReport(days, lastMonth));
   }
 
   // -------------------------------------------------------------- writing messages
@@ -333,7 +333,10 @@ export class Service {
   private async remindIfNoData(): Promise<void> {
     const now = zonedParts(this.d.now(), await this.timezone());
     if (now.hour < NO_DATA_HOUR || now.hour >= 20) return;
-    const days = await this.loadDays(6);
+    const days = await this.loadDays(20);
+    // Late sleepers are left alone until four hours after their usual wake-up.
+    const wakes = days.flatMap((d) => d.night ? [d.night.wakeMin] : []);
+    if (wakes.length && now.hour * 60 + now.minute < median(wakes) + 240) return;
     const has = (date: string) => days.some((d) => d.date === date && d.recovery !== null);
     if (has(now.date) || !has(addDays(now.date, -1))) return;
     const saved = await this.save({
@@ -372,11 +375,17 @@ export class Service {
 /** The part of the dashboard that comes purely from the data. Also used to build the demo. */
 export function describe(days: Day[], today: string) {
   const day = days.findLast((d) => d.recovery !== null || d.night !== null) ?? null;
-  const series = days.map((d) => ({
-    date: d.date, recovery: d.recovery, rhr: d.rhr, hrv: d.hrv, resp: d.respRate, spo2: d.spo2, temp: d.skinTemp,
-    sleepH: d.night ? d.night.asleepMs / HOUR : null, needH: d.night?.needMs ? d.night.needMs / HOUR : null,
-    bed: d.night?.bedMin ?? null, wake: d.night?.wakeMin ?? null, strain: d.strain, steps: d.steps,
-  }));
+  // One entry per calendar day, so days without the strap show up as gaps instead of quietly shrinking the chart.
+  const byDate = new Map(days.map((d) => [d.date, d]));
+  const first = days[0]?.date ?? today, end = days.length && days.at(-1)!.date > today ? days.at(-1)!.date : today;
+  const series = (days.length ? Array.from({ length: daysBetween(first, end) + 1 }, (_, i) => addDays(first, i)) : []).map((date) => {
+    const d = byDate.get(date);
+    return {
+      date, recovery: d?.recovery ?? null, rhr: d?.rhr ?? null, hrv: d?.hrv ?? null, resp: d?.respRate ?? null, spo2: d?.spo2 ?? null,
+      temp: d?.skinTemp ?? null, sleepH: d?.night ? d.night.asleepMs / HOUR : null, needH: d?.night?.needMs ? d.night.needMs / HOUR : null,
+      bed: d?.night?.bedMin ?? null, wake: d?.night?.wakeMin ?? null, strain: d?.strain ?? null, steps: d?.steps ?? null,
+    };
+  });
   if (!day) return { day: null, series };
   const findings = findProblems(days, day);
   const brief: Report = dailyReport(days, day, findings);

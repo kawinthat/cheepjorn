@@ -32,7 +32,7 @@ function scene(episodes: Episode[]) {
     });
 
   const month = previousMonthStart(today);
-  add("monthly", month, bangkok(addDays(month, 31).slice(0, 8) + "01", "10:00"), monthlyReport(days, month, 1));
+  add("monthly", month, bangkok(addDays(month, 31).slice(0, 8) + "01", "10:00"), monthlyReport(days, month));
   const monday = addDays(today, -((weekdayOf(today) + 6) % 7));
   const said: Record<string, string> = {};
   for (let n = 13; n >= 0; n--) {

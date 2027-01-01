@@ -88,6 +88,13 @@ export function thaiClock(minutes: number): string {
   return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")} น.`;
 }
 
+/** Joins two pieces, with a space only where Thai meets Latin letters or digits. */
+export const glue = (a: string, b: string): string => a + (/[A-Za-z0-9%)]$/.test(a) || /^[A-Za-z0-9(]/.test(b) ? " " : "") + b;
+
+/** ก และข, or ก ข และค */
+export const thaiList = (xs: string[]): string =>
+  xs.length < 2 ? xs[0] ?? "" : xs.length === 2 ? glue(glue(xs[0]!, "และ"), xs[1]!) : `${xs.slice(0, -1).join(" ")} ${glue("และ", xs.at(-1)!)}`;
+
 export const round = (x: number, digits = 0): number => {
   const k = 10 ** digits;
   return Math.round((x + Number.EPSILON) * k) / k;

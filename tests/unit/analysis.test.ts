@@ -1,7 +1,7 @@
 import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@1";
-import { findProblems, streak } from "../../supabase/functions/cheepjorn/lib/alerts.ts";
+import { findProblems, streak, warningDays } from "../../supabase/functions/cheepjorn/lib/alerts.ts";
 import { normalRange, readSpo2, readVital, VITALS } from "../../supabase/functions/cheepjorn/lib/baseline.ts";
-import type { Day } from "../../supabase/functions/cheepjorn/lib/days.ts";
+import { buildDays, type Day } from "../../supabase/functions/cheepjorn/lib/days.ts";
 import {
   chooseFocus, dailyReport, findPatterns, monthlyReport, summarize, tonightBedtime, weeklyReport, zoneOf,
 } from "../../supabase/functions/cheepjorn/lib/reports.ts";
@@ -49,6 +49,20 @@ Deno.test("days: naps, odd nights, unscored records and travel don't confuse the
   twin.cycles.push({ ...c, id: 5, start: c.start, score: { ...c.score!, strain: 1 } });
   assertEquals(toDays(twin).filter((x) => x.date === TODAY).length, 1);
   assertEquals(last(toDays(twin)).cycleId, c.id);
+});
+
+Deno.test("days: effort is counted the way WHOOP draws its zones", () => {
+  const start_at = new Date("2026-12-31T00:00:00Z"), end_at = new Date("2026-12-31T01:00:00Z");
+  const [day] = buildDays({
+    cycles: [{ id: 1, start_at, end_at: null, tz_offset: "+07:00", score_state: "SCORED", strain: 5, kilojoule: 1, avg_hr: 60, max_hr: 90, steps: 1 }],
+    sleeps: [],
+    recoveries: [],
+    workouts: [{
+      id: "w", start_at, end_at, tz_offset: "+07:00", sport: "walking", score_state: "SCORED", strain: 5, avg_hr: 119, max_hr: 140, kilojoule: 1, distance_m: null,
+      zone_ms: [10, 30, 10, 5, 4, 1].map((m) => m * 60_000), // below the zones, then zones 1 to 5
+    }],
+  });
+  assertEquals(day!.workouts[0]!.activeMinutes, 30 + 10 + 5 + 2 * (4 + 1), "a brisk walk in zone 1 is moderate effort");
 });
 
 Deno.test("normal range needs ten nights and ignores the day being judged", () => {
@@ -161,6 +175,20 @@ Deno.test("alert: blood oxygen and a pulse of 100 act on their own, urgent first
   const none = world();
   last(none).spo2 = null;
   assertEquals(readSpo2(last(none)).state, "missing");
+  // 93–94% raises no alarm, but it must not be called normal either
+  const state = (spo2: number) => readSpo2({ ...last(none), spo2 }).state;
+  assertEquals([88.4, 88.6, 92.4, 92.6, 94.4, 94.5, 97].map(state), ["high", "watch", "watch", "edge", "edge", "normal", "normal"]);
+});
+
+Deno.test("looking back: warning days come from the data, by kind", () => {
+  const d = world([
+    { from: "2026-12-05", days: 1, rhr: 12, hrv: -0.6 }, { from: "2026-12-15", days: 2, spo2: 91 }, { from: "2026-12-16", days: 1, recovery: 20, strain: 17 },
+  ]);
+  const w = warningDays(d, "2026-12-01", "2026-12-20");
+  assertEquals(w.days, 3);
+  assertEquals(w.kinds[0], { name: "ออกซิเจนต่ำ", days: 2 });
+  assertEquals(w.kinds.slice(1).map((k) => k.name).sort(), ["สัญญาณร่างกายผิดปกติ", "ใช้แรงเกินตัว"].sort());
+  assertEquals(warningDays(d, "2026-11-20", "2026-11-25"), { days: 0, kinds: [] });
 });
 
 Deno.test("alert: red streak, short sleep, overload", () => {
@@ -200,6 +228,12 @@ Deno.test("daily brief: the headline follows recovery, and warnings override it"
   }
   const tired = world([{ from: addDays(TODAY, -1), days: 1, strain: 17 }, { ...day, recovery: 50 }]);
   assertEquals(dailyReport(tired, last(tired), []).detail.actions![0]!.title, "สลับเป็นวันเบา");
+  // A rough night: both signals are named, in the sentence and in the list
+  const rough = brief([{ ...day, recovery: 13, rhr: 17, hrv: -0.8, spo2: 94 }]);
+  assertStringIncludes(rough.detail.lead, "ชีพจรขณะพักและ HRV ออกนอกช่วงปกติ");
+  const item = rough.detail.sections![0]!.items[0]!;
+  assert(item.includes("ชีพจรขณะพัก") && item.includes("HRV"), item);
+  assertEquals(rough.detail.stats.find((s) => s.key === "spo2")!.change, "เกณฑ์ทั่วไป 95–100%");
 });
 
 Deno.test("daily brief: early days say they are still learning", () => {
@@ -260,6 +294,19 @@ Deno.test("weekly review: numbers, comparison and one focus", () => {
   assertStringIncludes(sleep.change!, "จากสัปดาห์ก่อนหน้า");
   const better = toDays(simulate({ until: TODAY, days: 80, episodes: [{ from: "2026-12-14", days: 7, sleepH: 5, rhr: 6, hrv: -0.3 }] }));
   assertStringIncludes(weeklyReport(better, monday).detail.lead, "ดีขึ้น");
+  // Recovery and sleep down, heart signals up: say so, don't call it steady
+  const mixed = toDays(simulate({ until: TODAY, days: 80 }));
+  for (const x of mixed) {
+    const now = x.date >= monday && x.date < "2026-12-28", before = x.date >= "2026-12-14" && x.date < monday;
+    if (!now && !before) continue;
+    x.recovery = now ? 61 : 71;
+    x.night!.asleepMs = (now ? 6 : 7.8) * HOUR;
+    x.rhr = now ? 71 : 73;
+    x.hrv = now ? 37 : 34;
+  }
+  const both = weeklyReport(mixed, monday);
+  assertEquals(both.detail.lead, "สัปดาห์ที่ผ่านมามีทั้งขึ้นและลง การฟื้นตัวและการนอนแย่ลง แต่ชีพจรขณะพักและ HRV ดีขึ้น ฟื้นตัวเฉลี่ย 61%");
+  assertEquals(both.level, "info");
   const thin = toDays(simulate({ until: TODAY, days: 40, missing: [0, 1, 2, 3, 4].map((n) => addDays(monday, n)) }));
   assertStringIncludes(weeklyReport(thin, monday).body, "มีข้อมูล 2 คืน");
 });
@@ -285,9 +332,10 @@ Deno.test("monthly overview: compares months and finds this person's own pattern
     episodes: [0, 3, 6, 9, 12, 15, 18, 21].map((n) => ({ from: addDays("2026-11-02", n), days: 1, sleepH: 4.8, hrv: -0.35, rhr: 4 })),
   });
   const d = toDays(sim);
-  const nov = monthlyReport(d, "2026-11-01", 2);
+  const nov = monthlyReport(d, "2026-11-01");
   assertEquals(nov.title, "ภาพรวมเดือนพฤศจิกายน 2569");
-  assert(nov.detail.sections!.some((s) => s.items.some((i) => i.includes("แจ้งเตือนสุขภาพ 2 ครั้ง"))));
+  const w = warningDays(d, "2026-11-01", "2026-11-30");
+  assert(w.days > 0 && nov.detail.sections!.some((s) => s.items.some((i) => i.startsWith(`มีวันที่เข้าเกณฑ์เตือน ${w.days} วัน`))));
   const patterns = nov.detail.sections!.find((s) => s.title === "สิ่งที่ข้อมูลของคุณบอก")!.items;
   assert(patterns.some((p) => p.startsWith("คืนที่นอนถึง 7 ชั่วโมง")), patterns.join("\n"));
   assertStringIncludes(nov.detail.note!, "สาเหตุ");
@@ -298,6 +346,14 @@ Deno.test("monthly overview: compares months and finds this person's own pattern
   assert(alone.detail.stats.every((s) => !s.change));
   assertStringIncludes(monthlyReport(toDays(simulate({ until: TODAY, days: 8 })), "2026-12-01").body, "มีข้อมูล 8 คืน");
   assertEquals(findPatterns([], []), []);
+  // Oxygen just under the guidance night after night: no single alert, but the month says it
+  const low = toDays(simulate({ until: TODAY, days: 60, episodes: [{ from: "2026-12-03", days: 16, spo2: 93.8 }] }));
+  const dec = monthlyReport(low, "2026-12-01");
+  assertEquals(dec.detail.sections![0]!.title, "ควรจับตา: ออกซิเจนตอนหลับ");
+  assertStringIncludes(dec.detail.sections![0]!.items[0]!, "16 จาก 31 คืน");
+  assertStringIncludes(dec.body, "ควรจับตา: ออกซิเจนตอนหลับ");
+  assertEquals(dec.level, "info");
+  assert(!monthlyReport(toDays(simulate({ until: TODAY, days: 60 })), "2026-12-01").detail.sections!.some((s) => s.title.startsWith("ควรจับตา")));
 });
 
 Deno.test("dashboard view: empty, partial and full", () => {
@@ -309,5 +365,10 @@ Deno.test("dashboard view: empty, partial and full", () => {
   assertEquals(v.series.length, 60);
   assert(!/ฟื้นตัว \d/.test(v.day!.headline));
   assert(!describe(d, addDays(TODAY, 1)).day!.isToday);
+  // Days without the strap keep their place on the calendar
+  const holes = describe(toDays(simulate({ until: addDays(TODAY, -2), days: 40, missing: [addDays(TODAY, -9), addDays(TODAY, -8)] })), TODAY).series;
+  assertEquals(holes.length, 42);
+  assert(holes.every((x, i) => i === 0 || x.date === addDays(holes[i - 1]!.date, 1)));
+  assertEquals(holes.filter((x) => x.recovery === null).map((x) => x.date), [-9, -8, -1, 0].map((n) => addDays(TODAY, n)));
   assertEquals([zoneOf(67), zoneOf(66), zoneOf(34), zoneOf(33)], ["green", "yellow", "yellow", "red"]);
 });

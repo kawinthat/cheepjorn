@@ -4,7 +4,8 @@
 import { h, s } from "./dom.js";
 import { dayDate, num, shortDate } from "./format.js";
 
-const INK = "#10233b", BAND = "#e3eaf2", GRID = "#dfe5ec", QUIET = "#56667a";
+const INK = "#10233b", BAND = "#e3eaf2", GRID = "#dfe5ec";
+const TARGET = "#8496aa"; // reads on white paper and across dark columns alike
 const ZONE = { green: "#0b8457", yellow: "#d07a00", red: "#c9332b" };
 export const ZONE_NAME = { green: "โซนเขียว", yellow: "โซนเหลือง", red: "โซนแดง" };
 export const zoneOf = (r) => (r >= 67 ? "green" : r > 33 ? "yellow" : "red");
@@ -106,8 +107,7 @@ export function chart(spec) {
     if (spec.target) {
       const t = y(spec.target.value);
       svg.append(
-        s("line", { x1: 0, x2: inner, y1: t, y2: t, stroke: "#fff", "stroke-width": 4 }),
-        s("line", { x1: 0, x2: inner, y1: t, y2: t, stroke: QUIET, "stroke-width": 1.5, "stroke-dasharray": "6 4" }),
+        s("line", { x1: 0, x2: inner, y1: t, y2: t, stroke: TARGET, "stroke-width": 1.5, "stroke-dasharray": "6 4" }),
         s("text", { x: width, y: t + 4, "text-anchor": "end" }, `${spec.target.name} ${compact(spec.target.value)}`));
     }
     svg.append(s("text", { x: 0, y: HEIGHT - 6 }, shortDate(dates[0])));

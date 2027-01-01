@@ -94,8 +94,10 @@ function toNight(s: SleepRow, date: string): Night {
 function toExercise(w: WorkoutRow, date: string): Exercise {
   const off = offsetMinutes(w.tz_offset);
   const midnight = Date.parse(date + "T00:00:00Z") - off * MINUTE;
+  // WHOOP draws its zones on heart rate reserve, so a brisk walk already sits in zone 1.
+  // Its own guide counts zones 1–3 as moderate and 4–5 as vigorous.
   const z = w.zone_ms ?? [];
-  const moderate = (z[2] ?? 0) + (z[3] ?? 0);
+  const moderate = (z[1] ?? 0) + (z[2] ?? 0) + (z[3] ?? 0);
   const vigorous = (z[4] ?? 0) + (z[5] ?? 0);
   return {
     id: w.id,

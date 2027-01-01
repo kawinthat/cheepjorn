@@ -79,3 +79,13 @@ Deno.test("Thai dates, times and durations", () => {
   assertEquals(t.zonedParts(new Date("2026-12-31T17:30:00Z"), "Asia/Bangkok"), { date: "2027-01-01", hour: 0, minute: 30, weekday: 5 });
   assertEquals(bytes("ก").length, 3);
 });
+
+Deno.test("lists read like Thai, with a space only around Latin words", () => {
+  assertEquals(t.thaiList(["การนอน"]), "การนอน");
+  assertEquals(t.thaiList(["การฟื้นตัว", "การนอน"]), "การฟื้นตัวและการนอน");
+  assertEquals(t.thaiList(["ชีพจรขณะพัก", "HRV"]), "ชีพจรขณะพักและ HRV");
+  assertEquals(t.thaiList(["HRV", "ชีพจรขณะพัก"]), "HRV และชีพจรขณะพัก");
+  assertEquals(t.thaiList(["การฟื้นตัว", "การนอน", "HRV"]), "การฟื้นตัว การนอน และ HRV");
+  assertEquals(t.glue("HRV", "ออกนอกช่วงปกติ"), "HRV ออกนอกช่วงปกติ");
+  assertEquals(t.thaiList([]), "");
+});

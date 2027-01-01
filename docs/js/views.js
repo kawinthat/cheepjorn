@@ -10,7 +10,7 @@ export const header = (text) => h("header", { class: "top" }, h("span", { class:
 
 // ------------------------------------------------------------------ today
 
-const STATES = { normal: "อยู่ในช่วงปกติ", watch: "ผิดจากปกติ", high: "ผิดจากปกติมาก", learning: "กำลังเรียนรู้ค่าปกติ", missing: "ไม่มีข้อมูล" };
+const STATES = { normal: "อยู่ในช่วงปกติ", edge: "ต่ำกว่าเกณฑ์เล็กน้อย", watch: "ผิดจากปกติ", high: "ผิดจากปกติมาก", learning: "กำลังเรียนรู้ค่าปกติ", missing: "ไม่มีข้อมูล" };
 
 function stateText(v) {
   if (v.state !== "watch" && v.state !== "high") return STATES[v.state];
@@ -128,7 +128,7 @@ export function trendsView(data) {
     tabs.replaceChildren(
       ...SPANS.map(([n, name]) => h("button", { type: "button", "aria-pressed": String(n === span), onclick: () => { span = n; render(); } }, name)),
       h("button", { type: "button", "aria-pressed": String(asTable), onclick: () => { asTable = !asTable; render(); } }, "ตาราง"));
-    if (series.length < 2) {
+    if (series.filter((d) => d.recovery !== null || d.sleepH !== null).length < 2) {
       body.replaceChildren(h("p", { class: "lead" }, "แนวโน้มจะเริ่มแสดงเมื่อมีข้อมูลอย่างน้อย 2 วัน"));
       return;
     }

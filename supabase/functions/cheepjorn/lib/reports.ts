@@ -1,12 +1,12 @@
 // The daily brief, the weekly review and the monthly overview.
 // Every sentence is built from this person's own numbers, by fixed rules that can be read below.
 
-import { deviation, MIN_NIGHTS, mean, median, readVitals } from "./baseline.ts";
-import { type Finding, GREEN_MIN, HEAVY_STRAIN, RED_MAX } from "./alerts.ts";
+import { deviation, MIN_NIGHTS, mean, median, readVitals, SPO2_USUAL_LOW } from "./baseline.ts";
+import { type Finding, GREEN_MIN, HEAVY_STRAIN, RED_MAX, warningDays } from "./alerts.ts";
 import type { Day } from "./days.ts";
 import {
-  addDays, formatNumber, HOUR, MINUTE, previousMonthStart, monthStart, round, signed, thaiClock, thaiDuration, thaiMonth, thaiMonthName,
-  thaiRange, weekdayOf,
+  addDays, formatNumber, glue, HOUR, MINUTE, previousMonthStart, monthStart, round, signed, thaiClock, thaiDuration, thaiList, thaiMonth,
+  thaiMonthName, thaiRange, weekdayOf,
 } from "./thai.ts";
 
 export type Trend = "better" | "worse" | "same";
@@ -69,7 +69,7 @@ function trainAdvice(day: Day, mustRest: boolean, yesterdayStrain: number | null
   if (zone === "red") return { kind: "train", title: "ฝึกเบา ๆ พอ", text: "เดินหรือยืดเหยียด ให้ความหนักทั้งวันต่ำกว่า 10" };
   if (zone === "yellow") {
     return yesterdayStrain !== null && yesterdayStrain >= HEAVY_STRAIN
-      ? { kind: "train", title: "สลับเป็นวันเบา", text: `เมื่อวานใช้แรงไป ${formatNumber(yesterdayStrain, 1)} วันนี้เดินเร็วหรือเวทน้ำหนักเบา ความหนักทั้งวันราว 10–13` }
+      ? { kind: "train", title: "สลับเป็นวันเบา", text: `เมื่อวานใช้แรงไป ${formatNumber(yesterdayStrain, 1)} จาก 21 วันนี้เดินเร็วหรือเวทน้ำหนักเบา ความหนักทั้งวันราว 10–13` }
       : { kind: "train", title: "ฝึกได้ปานกลาง", text: "เวทได้ แต่ลดน้ำหนักหรือลดเซ็ตลงหน่อย ความหนักทั้งวันราว 10–13" };
   }
   return { kind: "train", title: "ฝึกหนักได้", text: "เหมาะกับวันเวทหรือคาร์ดิโอหนัก ความหนักทั้งวันราว 14–17" };
@@ -94,7 +94,7 @@ function careAdvice(days: Day[], day: Day): Action {
     return care("คาเฟอีนก่อนบ่ายสอง", "เมื่อคืนนอนน้อย กาแฟช่วยได้ แต่แก้วสุดท้ายควรก่อนบ่ายสอง จะได้ไม่กินเวลานอนคืนนี้");
   }
   if (yesterday?.strain != null && yesterday.strain >= HEAVY_STRAIN) {
-    return care("เติมโปรตีนกับน้ำ", `เมื่อวานใช้แรงไป ${formatNumber(yesterday.strain, 1)} วันนี้ให้มีโปรตีนทุกมื้อและดื่มน้ำให้พอ`);
+    return care("เติมโปรตีนกับน้ำ", `เมื่อวานใช้แรงไป ${formatNumber(yesterday.strain, 1)} จาก 21 วันนี้ให้มีโปรตีนทุกมื้อและดื่มน้ำให้พอ`);
   }
   const nights = days.filter((d) => d.date < day.date && d.date >= addDays(day.date, -30) && d.night).map((d) => d.night!);
   if (day.night && nights.length >= MIN_NIGHTS && day.night.deepMs < 0.7 * median(nights.map((n) => n.deepMs))) {
@@ -140,7 +140,7 @@ export function dailyReport(days: Day[], day: Day, findings: Finding[]): Report 
     ? "สัญญาณร่างกายอยู่ในช่วงปกติของคุณ"
     : unusual.length > 2
     ? `มีสัญญาณ ${unusual.length} อย่างออกนอกช่วงปกติ`
-    : `${unusual.map((v) => v.label).join("และ ")}ออกนอกช่วงปกติ`;
+    : glue(thaiList(unusual.map((v) => v.label)), "ออกนอกช่วงปกติ");
 
   const sleepAction: Action = bed
     ? {
@@ -160,7 +160,7 @@ export function dailyReport(days: Day[], day: Day, findings: Finding[]): Report 
     if (v.value === null) continue;
     stats.push({
       key: v.key, label: v.label, value: formatNumber(v.value, v.digits), unit: v.unit,
-      ...(v.range && v.key !== "spo2" ? { change: `ปกติราว ${formatNumber(v.range.middle, v.digits)}` } : {}),
+      ...(v.key === "spo2" ? { change: "เกณฑ์ทั่วไป 95–100%" } : v.range ? { change: `ปกติราว ${formatNumber(v.range.middle, v.digits)}` } : {}),
     });
   }
 
@@ -173,7 +173,7 @@ export function dailyReport(days: Day[], day: Day, findings: Finding[]): Report 
       stats,
       actions: [train, sleepAction, careAdvice(days, day)],
       sections: findings.length
-        ? [{ title: "สิ่งที่ต้องระวังวันนี้", items: findings.map((f) => `${f.title}: ${f.evidence[0]}`) }]
+        ? [{ title: "สิ่งที่ต้องระวังวันนี้", items: findings.map((f) => `${f.title}: ${f.evidence.join(", ")}`) }]
         : [],
     },
   };
@@ -345,9 +345,33 @@ function movementItems(p: Period, weeks: number): string[] {
   return items;
 }
 
-function verdict(stats: Stat[]): { better: Stat[]; worse: Stat[] } {
-  const scored = stats.filter((s) => ["recovery", "sleep", "rhr", "hrv"].includes(s.key));
-  return { better: scored.filter((s) => s.trend === "better"), worse: scored.filter((s) => s.trend === "worse") };
+function verdict(stats: Stat[]): { better: string[]; worse: string[] } {
+  const names: Record<string, string> = { recovery: "การฟื้นตัว", sleep: "การนอน", rhr: "ชีพจรขณะพัก", hrv: "HRV" };
+  const named = (trend: Trend) => stats.filter((s) => s.trend === trend && names[s.key]).map((s) => names[s.key]!);
+  return { better: named("better"), worse: named("worse") };
+}
+
+/** "การฟื้นตัวและการนอนแย่ลง แต่ชีพจรขณะพักและ HRV ดีขึ้น" */
+const mixed = (v: { better: string[]; worse: string[] }) => `${glue(thaiList(v.worse), "แย่ลง")} ${glue(glue("แต่", thaiList(v.better)), "ดีขึ้น")}`;
+
+function warningLine(days: Day[], from: string, to: string): string {
+  const w = warningDays(days, from, to);
+  return w.days ? `มีวันที่เข้าเกณฑ์เตือน ${w.days} วัน (${w.kinds.map((k) => `${k.name} ${k.days} วัน`).join(", ")})` : "ไม่มีวันไหนเข้าเกณฑ์เตือน";
+}
+
+/** A month of nights mostly under the general guidance is worth checking, even when no single night called for an alert. */
+function lowOxygen(days: Day[]): { title: string; items: string[] } | null {
+  const nights = present(days.map((d) => d.spo2));
+  const below = nights.filter((x) => Math.round(x) < SPO2_USUAL_LOW).length;
+  if (nights.length < 14 || below * 2 < nights.length) return null;
+  return {
+    title: "ควรจับตา: ออกซิเจนตอนหลับ",
+    items: [
+      `เฉลี่ยทั้งเดือน ${formatNumber(mean(nights))}% และต่ำกว่าเกณฑ์ทั่วไป (95–100%) ${below} จาก ${nights.length} คืน`,
+      "ค่าจากสายรัดข้อมือคลาดเคลื่อนได้ ลองรัดให้แนบขึ้นตอนนอน และวัดเทียบด้วยเครื่องวัดปลายนิ้ว",
+      "ถ้าปลายนิ้วก็ได้ต่ำกว่า 95% บ่อย หรือนอนกรน สะดุ้งตื่นเพราะหายใจไม่ทัน หรือง่วงกลางวันมาก ให้ปรึกษาแพทย์",
+    ],
+  };
 }
 
 const notEnough = (title: string, nights: number, need: number): Report => ({
@@ -368,14 +392,16 @@ export function weeklyReport(days: Day[], from: string): Report {
   const before = summarize(days, addDays(from, -7), addDays(from, -1));
   const base = summarize(days, addDays(from, -35), addDays(from, -1));
   const stats = periodStats(now, before, "สัปดาห์ก่อนหน้า");
-  const { better, worse } = verdict(stats);
+  const v = verdict(stats), { better, worse } = v;
   const focus = chooseFocus(now, base) ?? KEEP_GOING;
 
-  const lead = worse.length > better.length
-    ? `สัปดาห์ที่ผ่านมาร่างกายล้ากว่าสัปดาห์ก่อนหน้า ฟื้นตัวเฉลี่ย ${formatNumber(now.recovery ?? 0)}%`
+  const lead = (worse.length > better.length
+    ? "สัปดาห์ที่ผ่านมาร่างกายล้ากว่าสัปดาห์ก่อนหน้า"
     : better.length > worse.length
-    ? `สัปดาห์ที่ผ่านมาร่างกายดีขึ้น ฟื้นตัวเฉลี่ย ${formatNumber(now.recovery ?? 0)}%`
-    : `สัปดาห์ที่ผ่านมาทรงตัว ฟื้นตัวเฉลี่ย ${formatNumber(now.recovery ?? 0)}%`;
+    ? "สัปดาห์ที่ผ่านมาร่างกายดีขึ้น"
+    : better.length
+    ? `สัปดาห์ที่ผ่านมามีทั้งขึ้นและลง ${mixed(v)}`
+    : "สัปดาห์ที่ผ่านมาทรงตัว") + ` ฟื้นตัวเฉลี่ย ${formatNumber(now.recovery ?? 0)}%`;
 
   const best = [...now.days].filter((d) => d.recovery !== null).sort((a, b) => b.recovery! - a.recovery!)[0];
   const sections = [
@@ -386,12 +412,13 @@ export function weeklyReport(days: Day[], from: string): Report {
         now.shortNights ? `นอนไม่ถึง 7 ชั่วโมง ${now.shortNights} จาก ${now.nights} คืน` : `นอนถึง 7 ชั่วโมงครบทั้ง ${now.nights} คืน`,
         ...(now.bedSpread === null ? [] : [`เวลาเข้านอนแกว่งราว ${thaiDuration(now.bedSpread * MINUTE)}`]),
         ...(best?.night ? [`เช้าที่ดีที่สุดคือ${dayName(best.date)} ฟื้นตัว ${Math.round(best.recovery!)}% หลังนอน ${thaiDuration(best.night.asleepMs)}`] : []),
+        warningLine(days, from, to),
       ],
     },
     { title: "การเคลื่อนไหว", items: movementItems(now, 1) },
   ];
   return {
-    level: worse.length > better.length ? "info" : "good",
+    level: better.length > worse.length || worse.length === 0 ? "good" : "info",
     title: name,
     body: `${lead} เรื่องเดียวที่ควรทำสัปดาห์นี้: ${focus.title}`,
     detail: { lead, stats, sections, focus },
@@ -445,7 +472,7 @@ export function findPatterns(days: Day[], all: Day[]): string[] {
   return out;
 }
 
-export function monthlyReport(days: Day[], from: string, alerts = 0): Report {
+export function monthlyReport(days: Day[], from: string): Report {
   const to = addDays(monthStart(addDays(from, 32)), -1);
   const name = `ภาพรวมเดือน${thaiMonth(from)}`;
   const now = summarize(days, from, to);
@@ -454,17 +481,18 @@ export function monthlyReport(days: Day[], from: string, alerts = 0): Report {
   const before = summarize(days, prevFrom, addDays(from, -1));
   const comparable = before.nights >= 14;
   const stats = periodStats(now, comparable ? before : summarize([], from, from), "เดือนก่อนหน้า");
-  const { better, worse } = verdict(stats);
+  const v = verdict(stats), { better, worse } = v;
   const weeks = now.days.length / 7;
   const focus = chooseFocus(now, before, weeks) ?? KEEP_GOING;
 
-  const names = (xs: Stat[]) => xs.map((s) => s.label.replace("เฉลี่ย", "").replace("นอน", "การนอน").replace("ฟื้นตัว", "การฟื้นตัว")).join(" และ");
   const lead = !comparable
     ? `เดือนแรกที่มีข้อมูลครบ ฟื้นตัวเฉลี่ย ${formatNumber(now.recovery ?? 0)}% รอบหน้าจะเทียบให้เห็นแนวโน้ม`
     : better.length > worse.length
-    ? `เดือน${thaiMonthName(from)}ภาพรวมดีขึ้นจากเดือนก่อนหน้า เห็นชัดที่${names(better)}`
+    ? `เดือน${thaiMonthName(from)}ภาพรวมดีขึ้นจากเดือนก่อนหน้า ${glue("เห็นชัดที่", thaiList(better))}`
     : worse.length > better.length
-    ? `เดือน${thaiMonthName(from)}ภาพรวมล้ากว่าเดือนก่อนหน้า เห็นชัดที่${names(worse)}`
+    ? `เดือน${thaiMonthName(from)}ภาพรวมล้ากว่าเดือนก่อนหน้า ${glue("เห็นชัดที่", thaiList(worse))}`
+    : better.length
+    ? `เดือน${thaiMonthName(from)}มีทั้งขึ้นและลง ${mixed(v)}`
     : `เดือน${thaiMonthName(from)}ภาพรวมทรงตัวเมื่อเทียบกับเดือนก่อนหน้า`;
 
   // Best and hardest full weeks inside the month.
@@ -478,7 +506,9 @@ export function monthlyReport(days: Day[], from: string, alerts = 0): Report {
   const top = chunks[0], low = chunks.at(-1);
 
   const patterns = findPatterns(now.days, days);
+  const oxygen = lowOxygen(now.days);
   const sections = [
+    ...(oxygen ? [oxygen] : []),
     {
       title: "การฟื้นตัวและการนอน",
       items: [
@@ -487,16 +517,16 @@ export function monthlyReport(days: Day[], from: string, alerts = 0): Report {
         ...(top && low && top.r - low.r >= 5
           ? [`ช่วงที่ดีที่สุด ${thaiRange(top.from, top.to)} (${formatNumber(top.r)}%) ช่วงที่ล้าที่สุด ${thaiRange(low.from, low.to)} (${formatNumber(low.r)}%)`]
           : []),
-        alerts ? `มีแจ้งเตือนสุขภาพ ${alerts} ครั้ง` : "ไม่มีแจ้งเตือนสุขภาพทั้งเดือน",
+        warningLine(days, from, to),
       ],
     },
     { title: "การเคลื่อนไหว", items: movementItems(now, weeks) },
     ...(patterns.length ? [{ title: "สิ่งที่ข้อมูลของคุณบอก", items: patterns }] : []),
   ];
   return {
-    level: worse.length > better.length ? "info" : "good",
+    level: !oxygen && (better.length > worse.length || worse.length === 0) ? "good" : "info",
     title: name,
-    body: `${lead} เป้าเดือนนี้: ${focus.title}`,
+    body: [lead, oxygen?.title, `เป้าเดือนนี้: ${focus.title}`].filter(Boolean).join(" "),
     detail: {
       lead, stats, sections, focus,
       ...(patterns.length ? { note: "ตัวเลขเหล่านี้คือสิ่งที่เกิดพร้อมกัน ยังไม่ได้พิสูจน์ว่าอะไรเป็นสาเหตุ" } : {}),

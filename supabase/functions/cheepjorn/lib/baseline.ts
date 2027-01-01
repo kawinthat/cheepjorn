@@ -16,7 +16,8 @@ export const SETTLE_DAYS = 7;
 export const MIN_NIGHTS = 10;
 
 export type VitalKey = "rhr" | "hrv" | "respRate" | "skinTemp" | "spo2";
-export type VitalState = "normal" | "watch" | "high" | "learning" | "missing";
+/** "edge": just outside the general guidance, but not enough to act on by itself. */
+export type VitalState = "normal" | "edge" | "watch" | "high" | "learning" | "missing";
 
 export interface VitalSpec {
   key: VitalKey;
@@ -108,7 +109,15 @@ export function readSpo2(day: Day): VitalReading {
     digits: 0,
     value,
     range: { middle: 97, low: SPO2_USUAL_LOW, high: 100, nights: 0 },
-    state: shown === null ? "missing" : shown <= SPO2_EMERGENCY ? "high" : shown <= SPO2_CONTACT ? "watch" : "normal",
+    state: shown === null
+      ? "missing"
+      : shown <= SPO2_EMERGENCY
+      ? "high"
+      : shown <= SPO2_CONTACT
+      ? "watch"
+      : shown < SPO2_USUAL_LOW
+      ? "edge"
+      : "normal",
   };
 }
 

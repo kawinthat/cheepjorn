@@ -211,3 +211,20 @@ export function findProblems(days: Day[], day: Day): Finding[] {
   ].filter((f): f is Finding => f !== null);
   return found.sort((a, b) => Number(b.level === "urgent") - Number(a.level === "urgent"));
 }
+
+const KIND: Record<string, string> = {
+  spo2: "ออกซิเจนต่ำ", pulse100: "ชีพจรขณะพักเกิน 100", "red-streak": "ฟื้นตัวแดงหลายวันติด", "short-sleep": "นอนน้อยสะสม", overload: "ใช้แรงเกินตัว",
+};
+
+/** Days in a period that called for a warning. Read from the data itself, so it also holds for days before this app existed. */
+export function warningDays(days: Day[], from: string, to: string): { days: number; kinds: { name: string; days: number }[] } {
+  const count = new Map<string, number>();
+  let total = 0;
+  for (const day of days) {
+    if (day.date < from || day.date > to) continue;
+    const names = new Set(findProblems(days, day).map((f) => KIND[f.rule] ?? "สัญญาณร่างกายผิดปกติ"));
+    if (names.size) total++;
+    for (const n of names) count.set(n, (count.get(n) ?? 0) + 1);
+  }
+  return { days: total, kinds: [...count].map(([name, n]) => ({ name, days: n })).sort((a, b) => b.days - a.days) };
+}
