@@ -193,7 +193,7 @@ export function reportsView(data, act) {
 }
 const EMPTY = {
   null: "ยังไม่มีรายงาน สรุปแรกจะมาเช้าหลังคืนแรกที่ใส่ WHOOP นอน", alert: "ไม่มีแจ้งเตือน แปลว่ายังไม่พบสิ่งผิดปกติ", daily: "สรุปรายวันมาทุกเช้าหลังตื่น",
-  weekly: "สรุปรายสัปดาห์มาทุกวันจันทร์ 9 โมงเช้า", monthly: "ภาพรวมรายเดือนมาทุกวันที่ 1 เวลา 10 โมงเช้า",
+  weekly: "สรุปรายสัปดาห์มาทุกเช้าวันจันทร์", monthly: "ภาพรวมรายเดือนมาทุกเช้าวันที่ 1",
 };
 
 /** The arrow shows the direction, its colour whether that is good. */

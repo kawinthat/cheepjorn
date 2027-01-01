@@ -33,6 +33,8 @@ export const DEFAULT_SETTINGS: Settings = { alert: true, daily: true, weekly: tr
 const HISTORY_DAYS = 180;
 const RECHECK_EVERY = 3 * HOUR; // safety net in case a live update was missed
 const RECHECK_SPAN = 4 * DAY;
+/** While last night is still missing, look every time. The morning brief must not depend on WHOOP remembering to call. */
+const EXPECT_NIGHT = { from: 4, to: 15 };
 /** The same worry is not repeated for this many days. Short sleep is already in every morning brief. */
 const COOLDOWN_DAYS: Record<string, number> = { "short-sleep": 7 };
 const COOLDOWN_DEFAULT = 3;
@@ -311,7 +313,7 @@ export class Service {
         await this.handleEvent({ trace_id: e.trace_id, type: e.type, id: e.object_id });
         did.push(`retry ${e.type}`);
       }
-      if (!a!.last_sync_at || now.getTime() - a!.last_sync_at.getTime() >= RECHECK_EVERY) {
+      if (!a!.last_sync_at || now.getTime() - a!.last_sync_at.getTime() >= RECHECK_EVERY || await this.nightIsDue()) {
         await this.syncBetween(new Date(now.getTime() - RECHECK_SPAN));
         did.push("sync");
       } else {
@@ -327,6 +329,12 @@ export class Service {
       did.push("error");
     }
     return { did };
+  }
+
+  private async nightIsDue(): Promise<boolean> {
+    const { date, hour } = zonedParts(this.d.now(), await this.timezone());
+    if (hour < EXPECT_NIGHT.from || hour >= EXPECT_NIGHT.to) return false;
+    return !(await this.loadDays(3)).some((d) => d.date === date && d.recovery !== null);
   }
 
   /** One gentle nudge when last night is missing. Silent if yesterday was missing too, so it never nags. */

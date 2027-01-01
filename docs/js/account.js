@@ -104,7 +104,7 @@ export function setupView(setup, data, act) {
           h("p", { class: "stack" }, "กดสร้างแล้ว WHOOP จะให้รหัสสองตัว นำมาวางที่นี่ (อย่าส่งรหัสนี้ในแชท)"), keyForm,
         ]),
       step(connected, keys, "อนุญาตให้อ่านข้อมูล",
-        connected ? h("p", { class: "quiet" }, data.whoop.ready ? `ได้ข้อมูลย้อนหลังแล้ว ${data.series.length} วัน` : "กำลังดึงข้อมูลย้อนหลัง 6 เดือน")
+        connected ? h("p", { class: "quiet" }, data.whoop.ready ? `ได้ข้อมูลย้อนหลังแล้ว ${data.series.filter((d) => d.recovery !== null || d.sleepH !== null).length} วัน` : "กำลังดึงข้อมูลย้อนหลัง 6 เดือน")
           : [h("p", null, "กดปุ่มนี้ แล้วกดอนุญาตในหน้าของ WHOOP แอปอ่านได้อย่างเดียว แก้อะไรใน WHOOP ไม่ได้"),
             h("p", { class: "stack" }, h("button", { class: "btn main wide", type: "button", onclick: press(act.connect) }, "เชื่อมบัญชี WHOOP"))]),
       step(setup.devices > 0, connected, "เปิดแจ้งเตือนบนมือถือ", pushBlock(setup, act))),
@@ -141,12 +141,13 @@ function ask({ title, text, action, passcode }) {
 
 const KINDS = [
   ["alert", "เตือนเมื่อค่าผิดปกติ", "เรื่องฉุกเฉินจะเตือนเสมอ แม้ปิดข้อนี้"], ["daily", "สรุปทุกเช้า", "ส่งทันทีที่ WHOOP คิดผลการนอนเสร็จ"],
-  ["weekly", "สรุปรายสัปดาห์", "ทุกวันจันทร์ 9 โมงเช้า"], ["monthly", "ภาพรวมรายเดือน", "ทุกวันที่ 1 เวลา 10 โมงเช้า"],
+  ["weekly", "สรุปรายสัปดาห์", "ทุกวันจันทร์ หลัง 9 โมงเช้าและคุณตื่นแล้ว"], ["monthly", "ภาพรวมรายเดือน", "ทุกวันที่ 1 หลัง 10 โมงเช้าและคุณตื่นแล้ว"],
 ];
 
 export function settingsView(setup, data, act) {
   const status = { connected: "เชื่อมอยู่", reauth: "ต้องเชื่อมใหม่", none: "ยังไม่ได้เชื่อม", demo: "ยังไม่ได้ต่อระบบจริง" }[setup.whoop];
-  const synced = data.whoop.lastSync && new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(data.whoop.lastSync));
+  const checked = [data.whoop.lastSync, data.whoop.lastCycle].filter(Boolean).map((t) => Date.parse(t));
+  const synced = checked.length > 0 && new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(Math.max(...checked)));
   const toggle = (name, label, note, checked, onchange, disabled) => h("label", { class: "switch" }, h("span", null, label, h("small", null, note)),
     h("input", {
       type: "checkbox", role: "switch", name, checked, disabled,
@@ -181,7 +182,7 @@ export function settingsView(setup, data, act) {
       h("ul", { class: "plain" },
         h("li", null, "ชีพจรขณะพัก HRV การหายใจ และอุณหภูมิผิว เทียบกับช่วงปกติ 30 วันของคุณเอง ไม่ได้เทียบกับคนอื่น"),
         h("li", null, "ค่าเดียวต้องผิดปกติ 2 วันติด หรือห่างมาก หรือมีค่าอื่นผิดปกติพร้อมกัน จึงจะเตือน"),
-        h("li", null, "ออกซิเจนในเลือด 92% หรือต่ำกว่าจะเตือน 88% หรือต่ำกว่าถือว่าฉุกเฉิน ตามคำแนะนำของ ", source("https://my.clevelandclinic.org/health/diagnostics/pulse-oximetry", "Cleveland Clinic")),
+        h("li", null, "ออกซิเจนในเลือดทั่วไปอยู่ที่ 95–100% ถ้า 92% หรือต่ำกว่าจะเตือน 88% หรือต่ำกว่าถือว่าฉุกเฉิน ตามคำแนะนำของ ", source("https://my.clevelandclinic.org/health/diagnostics/pulse-oximetry", "Cleveland Clinic")),
         h("li", null, "ชีพจรขณะพัก 100 ขึ้นไปถือว่าสูง เกณฑ์ผู้ใหญ่ทั่วไปคือ 60–100 ตาม ", source("https://www.mayoclinic.org/healthy-lifestyle/fitness/expert-answers/heart-rate/faq-20057979", "Mayo Clinic")),
         h("li", null, "ผู้ใหญ่ควรนอนอย่างน้อย 7 ชั่วโมง ตาม ", source("https://pmc.ncbi.nlm.nih.gov/articles/PMC4434546/", "AASM และ Sleep Research Society"))),
       h("p", { class: "stack quiet small" }, "ชีพจรช่วยสังเกต ไม่ใช่เครื่องมือแพทย์และไม่ได้วินิจฉัยโรค WHOOP ไม่ส่งชีพจรสด ECG และความดันออกมา จึงต้องดูในแอป WHOOP เอง ถ้าเจ็บหน้าอก หน้ามืด หรือหายใจไม่ทัน โทร 1669 ทันที")),

@@ -345,13 +345,17 @@ inWorld("live: an update that fails is retried by the scheduler", MORNING, HEALT
 inWorld("scheduler: catches a morning WHOOP never announced", bangkok(TODAY, "05:00"), HEALTHY, async (w) => {
   const release = holdBack(w.whoop.data);
   await w.ready();
+  w.clock.now = bangkok(TODAY, "07:00");
+  assertEquals((await w.tick()).body.did, ["sync"], "last night is expected, so it looks every time");
+  assertEquals(w.phone.received.length, 0);
   release();
-  w.clock.now = bangkok(TODAY, "07:10");
-  assertEquals((await w.tick()).body.did, ["today"], "too soon for a full check");
-  w.clock.now = bangkok(TODAY, "08:15");
+  w.clock.now = bangkok(TODAY, "07:15");
   assertEquals((await w.tick()).body.did, ["sync"]);
-  assertEquals(w.phone.received.length, 1);
-  await w.tick();
+  assertEquals(w.phone.received.length, 1, "at most a quarter of an hour late");
+  w.clock.now = bangkok(TODAY, "07:30");
+  assertEquals((await w.tick()).body.did, ["today"], "the night is in: back to the light check");
+  w.clock.now = bangkok(TODAY, "10:30");
+  assertEquals((await w.tick()).body.did, ["sync"], "and a full one every three hours");
   assertEquals(w.phone.received.length, 1);
 });
 
