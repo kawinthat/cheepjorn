@@ -1242,11 +1242,17 @@ var Service = class {
   async syncBetween(from, to) {
     const { sql } = this.d;
     const w = this.whoop;
-    await upsert(sql, "cycle", "id", (await w.list("/cycle", from, to)).map(cycleRow));
+    const cycles = await w.list("/cycle", from, to);
+    await this.rememberMember(cycles[0]?.user_id);
+    await upsert(sql, "cycle", "id", cycles.map(cycleRow));
     await upsert(sql, "sleep", "id", (await w.list("/activity/sleep", from, to)).map(sleepRow));
     await upsert(sql, "recovery", "cycle_id", (await w.list("/recovery", from, to)).map(recoveryRow));
     await upsert(sql, "workout", "id", (await w.list("/activity/workout", from, to)).map((x) => workoutRow(sql, x)));
     await sql`update cheepjorn.whoop_account set last_sync_at = ${this.d.now()}, last_cycle_at = ${this.d.now()}, last_error = null`;
+  }
+  /** Live updates name the member they are about. Every record does too, so the app never has to ask for the profile. */
+  async rememberMember(id) {
+    if (id) await this.d.sql`update cheepjorn.whoop_account set whoop_user_id = ${id} where whoop_user_id is distinct from ${id}`;
   }
   /** First connection: load the last six months, then write the reports that are already possible. */
   async backfill() {
@@ -1786,8 +1792,6 @@ function createApp(d) {
     if (!code) return back("denied");
     try {
       if (!await service.whoop.exchange(code, redirectUri)) return back("refused");
-      const me = await service.whoop.get("/user/profile/basic");
-      if (me) await sql`update cheepjorn.whoop_account set whoop_user_id = ${me.user_id}`;
     } catch (err) {
       d.log("connect failed", { reason: message(err) });
       return back("unavailable");
