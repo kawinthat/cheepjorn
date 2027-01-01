@@ -126,6 +126,8 @@ function thaiClock(minutes) {
   const t = (Math.round(minutes) % 1440 + 1440) % 1440;
   return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")} น.`;
 }
+var glue = (a, b) => a + (/[A-Za-z0-9%)]$/.test(a) || /^[A-Za-z0-9(]/.test(b) ? " " : "") + b;
+var thaiList = (xs) => xs.length < 2 ? xs[0] ?? "" : xs.length === 2 ? glue(glue(xs[0], "และ"), xs[1]) : `${xs.slice(0, -1).join(" ")} ${glue("และ", xs.at(-1))}`;
 var round = (x, digits = 0) => {
   const k = 10 ** digits;
   return Math.round((x + Number.EPSILON) * k) / k;
@@ -195,7 +197,7 @@ function readSpo2(day) {
     digits: 0,
     value,
     range: { middle: 97, low: SPO2_USUAL_LOW, high: 100, nights: 0 },
-    state: shown === null ? "missing" : shown <= SPO2_EMERGENCY ? "high" : shown <= SPO2_CONTACT ? "watch" : "normal"
+    state: shown === null ? "missing" : shown <= SPO2_EMERGENCY ? "high" : shown <= SPO2_CONTACT ? "watch" : shown < SPO2_USUAL_LOW ? "edge" : "normal"
   };
 }
 var readVitals = (days, day) => [
@@ -375,6 +377,24 @@ function findProblems(days, day) {
   ].filter((f) => f !== null);
   return found.sort((a, b) => Number(b.level === "urgent") - Number(a.level === "urgent"));
 }
+var KIND = {
+  spo2: "ออกซิเจนต่ำ",
+  pulse100: "ชีพจรขณะพักเกิน 100",
+  "red-streak": "ฟื้นตัวแดงหลายวันติด",
+  "short-sleep": "นอนน้อยสะสม",
+  overload: "ใช้แรงเกินตัว"
+};
+function warningDays(days, from, to) {
+  const count = /* @__PURE__ */ new Map();
+  let total = 0;
+  for (const day of days) {
+    if (day.date < from || day.date > to) continue;
+    const names = new Set(findProblems(days, day).map((f) => KIND[f.rule] ?? "สัญญาณร่างกายผิดปกติ"));
+    if (names.size) total++;
+    for (const n of names) count.set(n, (count.get(n) ?? 0) + 1);
+  }
+  return { days: total, kinds: [...count].map(([name, n]) => ({ name, days: n })).sort((a, b) => b.days - a.days) };
+}
 
 // supabase/functions/cheepjorn/lib/db.ts
 import postgres from "npm:postgres@3.4.7";
@@ -428,7 +448,7 @@ function toExercise(w, date) {
   const off2 = offsetMinutes(w.tz_offset);
   const midnight = Date.parse(date + "T00:00:00Z") - off2 * MINUTE;
   const z = w.zone_ms ?? [];
-  const moderate = (z[2] ?? 0) + (z[3] ?? 0);
+  const moderate = (z[1] ?? 0) + (z[2] ?? 0) + (z[3] ?? 0);
   const vigorous = (z[4] ?? 0) + (z[5] ?? 0);
   return {
     id: w.id,
@@ -519,7 +539,7 @@ function trainAdvice(day, mustRest, yesterdayStrain) {
   const zone = zoneOf(day.recovery);
   if (zone === "red") return { kind: "train", title: "ฝึกเบา ๆ พอ", text: "เดินหรือยืดเหยียด ให้ความหนักทั้งวันต่ำกว่า 10" };
   if (zone === "yellow") {
-    return yesterdayStrain !== null && yesterdayStrain >= HEAVY_STRAIN ? { kind: "train", title: "สลับเป็นวันเบา", text: `เมื่อวานใช้แรงไป ${formatNumber(yesterdayStrain, 1)} วันนี้เดินเร็วหรือเวทน้ำหนักเบา ความหนักทั้งวันราว 10–13` } : { kind: "train", title: "ฝึกได้ปานกลาง", text: "เวทได้ แต่ลดน้ำหนักหรือลดเซ็ตลงหน่อย ความหนักทั้งวันราว 10–13" };
+    return yesterdayStrain !== null && yesterdayStrain >= HEAVY_STRAIN ? { kind: "train", title: "สลับเป็นวันเบา", text: `เมื่อวานใช้แรงไป ${formatNumber(yesterdayStrain, 1)} จาก 21 วันนี้เดินเร็วหรือเวทน้ำหนักเบา ความหนักทั้งวันราว 10–13` } : { kind: "train", title: "ฝึกได้ปานกลาง", text: "เวทได้ แต่ลดน้ำหนักหรือลดเซ็ตลงหน่อย ความหนักทั้งวันราว 10–13" };
   }
   return { kind: "train", title: "ฝึกหนักได้", text: "เหมาะกับวันเวทหรือคาร์ดิโอหนัก ความหนักทั้งวันราว 14–17" };
 }
@@ -540,7 +560,7 @@ function careAdvice(days, day) {
     return care("คาเฟอีนก่อนบ่ายสอง", "เมื่อคืนนอนน้อย กาแฟช่วยได้ แต่แก้วสุดท้ายควรก่อนบ่ายสอง จะได้ไม่กินเวลานอนคืนนี้");
   }
   if (yesterday?.strain != null && yesterday.strain >= HEAVY_STRAIN) {
-    return care("เติมโปรตีนกับน้ำ", `เมื่อวานใช้แรงไป ${formatNumber(yesterday.strain, 1)} วันนี้ให้มีโปรตีนทุกมื้อและดื่มน้ำให้พอ`);
+    return care("เติมโปรตีนกับน้ำ", `เมื่อวานใช้แรงไป ${formatNumber(yesterday.strain, 1)} จาก 21 วันนี้ให้มีโปรตีนทุกมื้อและดื่มน้ำให้พอ`);
   }
   const nights = days.filter((d) => d.date < day.date && d.date >= addDays(day.date, -30) && d.night).map((d) => d.night);
   if (day.night && nights.length >= MIN_NIGHTS && day.night.deepMs < 0.7 * median(nights.map((n) => n.deepMs))) {
@@ -579,7 +599,7 @@ function dailyReport(days, day, findings) {
   const learning = vitals.find((v) => v.state === "learning");
   const nightsSoFar = days.filter((d) => d.date < day.date && d.rhr !== null && !d.calibrating).length;
   const unusual = vitals.filter((v) => v.state === "watch" || v.state === "high");
-  const bodyLine = learning ? `กำลังเรียนรู้ค่าปกติของคุณ (${Math.min(nightsSoFar, MIN_NIGHTS)} จาก ${MIN_NIGHTS} คืน)` : unusual.length === 0 ? "สัญญาณร่างกายอยู่ในช่วงปกติของคุณ" : unusual.length > 2 ? `มีสัญญาณ ${unusual.length} อย่างออกนอกช่วงปกติ` : `${unusual.map((v) => v.label).join("และ ")}ออกนอกช่วงปกติ`;
+  const bodyLine = learning ? `กำลังเรียนรู้ค่าปกติของคุณ (${Math.min(nightsSoFar, MIN_NIGHTS)} จาก ${MIN_NIGHTS} คืน)` : unusual.length === 0 ? "สัญญาณร่างกายอยู่ในช่วงปกติของคุณ" : unusual.length > 2 ? `มีสัญญาณ ${unusual.length} อย่างออกนอกช่วงปกติ` : glue(thaiList(unusual.map((v) => v.label)), "ออกนอกช่วงปกติ");
   const sleepAction = bed ? {
     kind: "sleep",
     title: `เข้านอนราว ${bed.clock}`,
@@ -596,7 +616,7 @@ function dailyReport(days, day, findings) {
       label: v.label,
       value: formatNumber(v.value, v.digits),
       unit: v.unit,
-      ...v.range && v.key !== "spo2" ? { change: `ปกติราว ${formatNumber(v.range.middle, v.digits)}` } : {}
+      ...v.key === "spo2" ? { change: "เกณฑ์ทั่วไป 95–100%" } : v.range ? { change: `ปกติราว ${formatNumber(v.range.middle, v.digits)}` } : {}
     });
   }
   return {
@@ -607,7 +627,7 @@ function dailyReport(days, day, findings) {
       lead: [slept, bodyLine].filter(Boolean).join(" "),
       stats,
       actions: [train, sleepAction, careAdvice(days, day)],
-      sections: findings.length ? [{ title: "สิ่งที่ต้องระวังวันนี้", items: findings.map((f) => `${f.title}: ${f.evidence[0]}`) }] : []
+      sections: findings.length ? [{ title: "สิ่งที่ต้องระวังวันนี้", items: findings.map((f) => `${f.title}: ${f.evidence.join(", ")}`) }] : []
     }
   };
 }
@@ -771,8 +791,27 @@ function movementItems(p, weeks) {
   return items;
 }
 function verdict(stats) {
-  const scored2 = stats.filter((s) => ["recovery", "sleep", "rhr", "hrv"].includes(s.key));
-  return { better: scored2.filter((s) => s.trend === "better"), worse: scored2.filter((s) => s.trend === "worse") };
+  const names = { recovery: "การฟื้นตัว", sleep: "การนอน", rhr: "ชีพจรขณะพัก", hrv: "HRV" };
+  const named = (trend) => stats.filter((s) => s.trend === trend && names[s.key]).map((s) => names[s.key]);
+  return { better: named("better"), worse: named("worse") };
+}
+var mixed = (v) => `${glue(thaiList(v.worse), "แย่ลง")} ${glue(glue("แต่", thaiList(v.better)), "ดีขึ้น")}`;
+function warningLine(days, from, to) {
+  const w = warningDays(days, from, to);
+  return w.days ? `มีวันที่เข้าเกณฑ์เตือน ${w.days} วัน (${w.kinds.map((k) => `${k.name} ${k.days} วัน`).join(", ")})` : "ไม่มีวันไหนเข้าเกณฑ์เตือน";
+}
+function lowOxygen(days) {
+  const nights = present(days.map((d) => d.spo2));
+  const below = nights.filter((x) => Math.round(x) < SPO2_USUAL_LOW).length;
+  if (nights.length < 14 || below * 2 < nights.length) return null;
+  return {
+    title: "ควรจับตา: ออกซิเจนตอนหลับ",
+    items: [
+      `เฉลี่ยทั้งเดือน ${formatNumber(mean(nights))}% และต่ำกว่าเกณฑ์ทั่วไป (95–100%) ${below} จาก ${nights.length} คืน`,
+      "ค่าจากสายรัดข้อมือคลาดเคลื่อนได้ ลองรัดให้แนบขึ้นตอนนอน และวัดเทียบด้วยเครื่องวัดปลายนิ้ว",
+      "ถ้าปลายนิ้วก็ได้ต่ำกว่า 95% บ่อย หรือนอนกรน สะดุ้งตื่นเพราะหายใจไม่ทัน หรือง่วงกลางวันมาก ให้ปรึกษาแพทย์"
+    ]
+  };
 }
 var notEnough = (title, nights, need2) => ({
   level: "info",
@@ -788,9 +827,9 @@ function weeklyReport(days, from) {
   const before = summarize(days, addDays(from, -7), addDays(from, -1));
   const base = summarize(days, addDays(from, -35), addDays(from, -1));
   const stats = periodStats(now, before, "สัปดาห์ก่อนหน้า");
-  const { better, worse } = verdict(stats);
+  const v = verdict(stats), { better, worse } = v;
   const focus = chooseFocus(now, base) ?? KEEP_GOING;
-  const lead = worse.length > better.length ? `สัปดาห์ที่ผ่านมาร่างกายล้ากว่าสัปดาห์ก่อนหน้า ฟื้นตัวเฉลี่ย ${formatNumber(now.recovery ?? 0)}%` : better.length > worse.length ? `สัปดาห์ที่ผ่านมาร่างกายดีขึ้น ฟื้นตัวเฉลี่ย ${formatNumber(now.recovery ?? 0)}%` : `สัปดาห์ที่ผ่านมาทรงตัว ฟื้นตัวเฉลี่ย ${formatNumber(now.recovery ?? 0)}%`;
+  const lead = (worse.length > better.length ? "สัปดาห์ที่ผ่านมาร่างกายล้ากว่าสัปดาห์ก่อนหน้า" : better.length > worse.length ? "สัปดาห์ที่ผ่านมาร่างกายดีขึ้น" : better.length ? `สัปดาห์ที่ผ่านมามีทั้งขึ้นและลง ${mixed(v)}` : "สัปดาห์ที่ผ่านมาทรงตัว") + ` ฟื้นตัวเฉลี่ย ${formatNumber(now.recovery ?? 0)}%`;
   const best = [...now.days].filter((d) => d.recovery !== null).sort((a, b) => b.recovery - a.recovery)[0];
   const sections = [
     {
@@ -799,13 +838,14 @@ function weeklyReport(days, from) {
         zoneLine(now.zones),
         now.shortNights ? `นอนไม่ถึง 7 ชั่วโมง ${now.shortNights} จาก ${now.nights} คืน` : `นอนถึง 7 ชั่วโมงครบทั้ง ${now.nights} คืน`,
         ...now.bedSpread === null ? [] : [`เวลาเข้านอนแกว่งราว ${thaiDuration(now.bedSpread * MINUTE)}`],
-        ...best?.night ? [`เช้าที่ดีที่สุดคือ${dayName(best.date)} ฟื้นตัว ${Math.round(best.recovery)}% หลังนอน ${thaiDuration(best.night.asleepMs)}`] : []
+        ...best?.night ? [`เช้าที่ดีที่สุดคือ${dayName(best.date)} ฟื้นตัว ${Math.round(best.recovery)}% หลังนอน ${thaiDuration(best.night.asleepMs)}`] : [],
+        warningLine(days, from, to)
       ]
     },
     { title: "การเคลื่อนไหว", items: movementItems(now, 1) }
   ];
   return {
-    level: worse.length > better.length ? "info" : "good",
+    level: better.length > worse.length || worse.length === 0 ? "good" : "info",
     title: name,
     body: `${lead} เรื่องเดียวที่ควรทำสัปดาห์นี้: ${focus.title}`,
     detail: { lead, stats, sections, focus }
@@ -850,7 +890,7 @@ function findPatterns(days, all) {
   }
   return out;
 }
-function monthlyReport(days, from, alerts = 0) {
+function monthlyReport(days, from) {
   const to = addDays(monthStart(addDays(from, 32)), -1);
   const name = `ภาพรวมเดือน${thaiMonth(from)}`;
   const now = summarize(days, from, to);
@@ -859,11 +899,10 @@ function monthlyReport(days, from, alerts = 0) {
   const before = summarize(days, prevFrom, addDays(from, -1));
   const comparable = before.nights >= 14;
   const stats = periodStats(now, comparable ? before : summarize([], from, from), "เดือนก่อนหน้า");
-  const { better, worse } = verdict(stats);
+  const v = verdict(stats), { better, worse } = v;
   const weeks = now.days.length / 7;
   const focus = chooseFocus(now, before, weeks) ?? KEEP_GOING;
-  const names = (xs) => xs.map((s) => s.label.replace("เฉลี่ย", "").replace("นอน", "การนอน").replace("ฟื้นตัว", "การฟื้นตัว")).join(" และ");
-  const lead = !comparable ? `เดือนแรกที่มีข้อมูลครบ ฟื้นตัวเฉลี่ย ${formatNumber(now.recovery ?? 0)}% รอบหน้าจะเทียบให้เห็นแนวโน้ม` : better.length > worse.length ? `เดือน${thaiMonthName(from)}ภาพรวมดีขึ้นจากเดือนก่อนหน้า เห็นชัดที่${names(better)}` : worse.length > better.length ? `เดือน${thaiMonthName(from)}ภาพรวมล้ากว่าเดือนก่อนหน้า เห็นชัดที่${names(worse)}` : `เดือน${thaiMonthName(from)}ภาพรวมทรงตัวเมื่อเทียบกับเดือนก่อนหน้า`;
+  const lead = !comparable ? `เดือนแรกที่มีข้อมูลครบ ฟื้นตัวเฉลี่ย ${formatNumber(now.recovery ?? 0)}% รอบหน้าจะเทียบให้เห็นแนวโน้ม` : better.length > worse.length ? `เดือน${thaiMonthName(from)}ภาพรวมดีขึ้นจากเดือนก่อนหน้า ${glue("เห็นชัดที่", thaiList(better))}` : worse.length > better.length ? `เดือน${thaiMonthName(from)}ภาพรวมล้ากว่าเดือนก่อนหน้า ${glue("เห็นชัดที่", thaiList(worse))}` : better.length ? `เดือน${thaiMonthName(from)}มีทั้งขึ้นและลง ${mixed(v)}` : `เดือน${thaiMonthName(from)}ภาพรวมทรงตัวเมื่อเทียบกับเดือนก่อนหน้า`;
   const chunks = [];
   for (let f = from; f <= to; f = addDays(f, 7)) {
     const t = addDays(f, 6) < to ? addDays(f, 6) : to;
@@ -873,23 +912,25 @@ function monthlyReport(days, from, alerts = 0) {
   chunks.sort((a, b) => b.r - a.r);
   const top = chunks[0], low = chunks.at(-1);
   const patterns = findPatterns(now.days, days);
+  const oxygen = lowOxygen(now.days);
   const sections = [
+    ...oxygen ? [oxygen] : [],
     {
       title: "การฟื้นตัวและการนอน",
       items: [
         zoneLine(now.zones),
         `นอนไม่ถึง 7 ชั่วโมง ${now.shortNights} จาก ${now.nights} คืน`,
         ...top && low && top.r - low.r >= 5 ? [`ช่วงที่ดีที่สุด ${thaiRange(top.from, top.to)} (${formatNumber(top.r)}%) ช่วงที่ล้าที่สุด ${thaiRange(low.from, low.to)} (${formatNumber(low.r)}%)`] : [],
-        alerts ? `มีแจ้งเตือนสุขภาพ ${alerts} ครั้ง` : "ไม่มีแจ้งเตือนสุขภาพทั้งเดือน"
+        warningLine(days, from, to)
       ]
     },
     { title: "การเคลื่อนไหว", items: movementItems(now, weeks) },
     ...patterns.length ? [{ title: "สิ่งที่ข้อมูลของคุณบอก", items: patterns }] : []
   ];
   return {
-    level: worse.length > better.length ? "info" : "good",
+    level: !oxygen && (better.length > worse.length || worse.length === 0) ? "good" : "info",
     title: name,
-    body: `${lead} เป้าเดือนนี้: ${focus.title}`,
+    body: [lead, oxygen?.title, `เป้าเดือนนี้: ${focus.title}`].filter(Boolean).join(" "),
     detail: {
       lead,
       stats,
@@ -1231,6 +1272,7 @@ var COOLDOWN_DEFAULT = 3;
 var NO_DATA_HOUR = 11;
 var WEEKLY_HOUR = 9;
 var MONTHLY_HOUR = 10;
+var WAIT_UNTIL = 12;
 var Service = class {
   constructor(d) {
     this.d = d;
@@ -1346,22 +1388,19 @@ var Service = class {
   }
   async periodReports(days, now, quiet) {
     if (days.length === 0) return;
-    const monday = addDays(now.date, -((weekdayOf(now.date) + 6) % 7));
-    const lastWeek = addDays(monday, -7);
-    const weekDue = now.date > monday || now.hour >= WEEKLY_HOUR || quiet;
-    if (weekDue && days.some((d) => d.date >= lastWeek && d.date < monday) && !await this.exists(`weekly:${lastWeek}`)) {
-      const saved = await this.save({ kind: "weekly", key: `weekly:${lastWeek}`, date: lastWeek, ...weeklyReport(days, lastWeek) });
-      if (saved.isNew && !quiet && daysBetween(monday, now.date) <= 1) await this.notify(saved.id);
-    }
-    const thisMonth = monthStart(now.date);
-    const lastMonth = previousMonthStart(now.date);
-    const monthDue = now.date > thisMonth || now.hour >= MONTHLY_HOUR || quiet;
-    if (monthDue && days.some((d) => d.date >= lastMonth && d.date < thisMonth) && !await this.exists(`monthly:${lastMonth}`)) {
-      const [n] = await this.d.sql`
-        select count(*)::int as n from cheepjorn.message where kind = 'alert' and for_date >= ${lastMonth} and for_date < ${thisMonth}`;
-      const saved = await this.save({ kind: "monthly", key: `monthly:${lastMonth}`, date: lastMonth, ...monthlyReport(days, lastMonth, n.n) });
-      if (saved.isNew && !quiet && daysBetween(thisMonth, now.date) <= 2) await this.notify(saved.id);
-    }
+    const awake = days.at(-1).date >= now.date || now.hour >= WAIT_UNTIL;
+    const write = async (kind, from, to, hour, ringDays, report) => {
+      const key = `${kind}:${from}`;
+      if (!days.some((d) => d.date >= from && d.date < to)) return;
+      const due = quiet || awake && (now.date > to || now.hour >= hour);
+      if (!due && !await this.exists(key)) return;
+      const saved = await this.save({ kind, key, date: from, ...report() });
+      if (saved.isNew && !quiet && daysBetween(to, now.date) <= ringDays) await this.notify(saved.id);
+    };
+    const monday = addDays(now.date, -((weekdayOf(now.date) + 6) % 7)), lastWeek = addDays(monday, -7);
+    await write("weekly", lastWeek, monday, WEEKLY_HOUR, 1, () => weeklyReport(days, lastWeek));
+    const thisMonth = monthStart(now.date), lastMonth = previousMonthStart(now.date);
+    await write("monthly", lastMonth, thisMonth, MONTHLY_HOUR, 2, () => monthlyReport(days, lastMonth));
   }
   // -------------------------------------------------------------- writing messages
   async exists(key) {
@@ -1498,7 +1537,9 @@ var Service = class {
   async remindIfNoData() {
     const now = zonedParts(this.d.now(), await this.timezone());
     if (now.hour < NO_DATA_HOUR || now.hour >= 20) return;
-    const days = await this.loadDays(6);
+    const days = await this.loadDays(20);
+    const wakes = days.flatMap((d) => d.night ? [d.night.wakeMin] : []);
+    if (wakes.length && now.hour * 60 + now.minute < median(wakes) + 240) return;
     const has = (date) => days.some((d) => d.date === date && d.recovery !== null);
     if (has(now.date) || !has(addDays(now.date, -1))) return;
     const saved = await this.save({
@@ -1541,21 +1582,26 @@ var Service = class {
 };
 function describe(days, today) {
   const day = days.findLast((d) => d.recovery !== null || d.night !== null) ?? null;
-  const series = days.map((d) => ({
-    date: d.date,
-    recovery: d.recovery,
-    rhr: d.rhr,
-    hrv: d.hrv,
-    resp: d.respRate,
-    spo2: d.spo2,
-    temp: d.skinTemp,
-    sleepH: d.night ? d.night.asleepMs / HOUR : null,
-    needH: d.night?.needMs ? d.night.needMs / HOUR : null,
-    bed: d.night?.bedMin ?? null,
-    wake: d.night?.wakeMin ?? null,
-    strain: d.strain,
-    steps: d.steps
-  }));
+  const byDate = new Map(days.map((d) => [d.date, d]));
+  const first = days[0]?.date ?? today, end = days.length && days.at(-1).date > today ? days.at(-1).date : today;
+  const series = (days.length ? Array.from({ length: daysBetween(first, end) + 1 }, (_, i) => addDays(first, i)) : []).map((date) => {
+    const d = byDate.get(date);
+    return {
+      date,
+      recovery: d?.recovery ?? null,
+      rhr: d?.rhr ?? null,
+      hrv: d?.hrv ?? null,
+      resp: d?.respRate ?? null,
+      spo2: d?.spo2 ?? null,
+      temp: d?.skinTemp ?? null,
+      sleepH: d?.night ? d.night.asleepMs / HOUR : null,
+      needH: d?.night?.needMs ? d.night.needMs / HOUR : null,
+      bed: d?.night?.bedMin ?? null,
+      wake: d?.night?.wakeMin ?? null,
+      strain: d?.strain ?? null,
+      steps: d?.steps ?? null
+    };
+  });
   if (!day) return { day: null, series };
   const findings = findProblems(days, day);
   const brief = dailyReport(days, day, findings);
